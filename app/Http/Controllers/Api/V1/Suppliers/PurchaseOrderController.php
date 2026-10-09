@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\Api\V1\PurchaseOrderResource;
 use App\Models\Product;
 use App\Models\PurchaseOrder;
+use App\Models\StockMovement;
 use App\Models\Supplier;
+use App\Services\StockMovementService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -168,7 +170,11 @@ class PurchaseOrderController extends Controller
                     }
 
                     if ($product) {
-                        $product->increment('stock_quantity', $item->quantity);
+                        app(StockMovementService::class)->record($product, (float) $item->quantity, StockMovement::TYPE_PURCHASE, [
+                            'reference' => $purchaseOrder->reference,
+                            'source'    => $purchaseOrder,
+                            'unit_cost' => (float) $item->unit_price,
+                        ]);
                         
                         $updateData = ['cost_price' => $item->unit_price];
                         if ($newPrice) {

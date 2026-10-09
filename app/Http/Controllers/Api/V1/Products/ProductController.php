@@ -296,6 +296,39 @@ class ProductController extends Controller
         ]);
     }
 
+    /**
+     * Historique des mouvements de stock d'un produit (le plus récent d'abord).
+     */
+    public function stockMovements(Request $request, Product $product): JsonResponse
+    {
+        $this->authorizeTenant($request, $product);
+
+        $movements = \App\Models\StockMovement::where('tenant_id', $product->tenant_id)
+            ->where('product_id', $product->id)
+            ->with('user:id,name')
+            ->latest('id')
+            ->paginate(min((int) $request->get('per_page', 20), 100));
+
+        $labels = \App\Models\StockMovement::typeLabels();
+        $movements->getCollection()->transform(fn ($m) => [
+            'id'           => $m->id,
+            'type'         => $m->type,
+            'type_label'   => $labels[$m->type] ?? $m->type,
+            'quantity'     => $m->quantity,
+            'stock_before' => $m->stock_before,
+            'stock_after'  => $m->stock_after,
+            'unit_cost'    => $m->unit_cost,
+            'reference'    => $m->reference,
+            'source_type'  => $m->source_type ? class_basename($m->source_type) : null,
+            'source_id'    => $m->source_id,
+            'note'         => $m->note,
+            'user'         => $m->user?->name,
+            'created_at'   => $m->created_at->toIso8601String(),
+        ]);
+
+        return response()->json(['success' => true, 'data' => $movements]);
+    }
+
     public function stats(Request $request, Product $product): JsonResponse
     {
         $this->authorizeTenant($request, $product);

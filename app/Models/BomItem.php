@@ -22,6 +22,7 @@ class BomItem extends Model
 
     public function ingredient(): BelongsTo
     {
-        return $this->belongsTo(Product::class, 'ingredient_id');
+        // withTrashed : une recette doit rester lisible même si un ingrédient a été mis à la corbeille
+        return $this->belongsTo(Product::class, 'ingredient_id')->withTrashed();
     }
 }
