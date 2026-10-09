@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Production;
 use App\Models\Bom;
 use App\Models\Product;
+use App\Models\StockMovement;
+use App\Services\StockMovementService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -34,7 +36,7 @@ class ProductionController extends Controller
         
         return response()->json([
             'success' => true,
-            'data' => $production->load(['product', 'bom.items.ingredient', 'user'])
+            'data' => $production->load(['product', 'bom.items.ingredient', 'user', 'stockMovements.product:id,name,unit'])
         ]);
     }
 
@@ -90,63 +92,131 @@ class ProductionController extends Controller
     public function complete(Request $request, Production $production): JsonResponse
     {
         $this->authorizeTenant($request, $production);
-        
-        if ($production->status !== 'in_progress') {
-            return response()->json(['success' => false, 'message' => 'La production doit être en cours pour être clôturée.'], 422);
-        }
 
         $validated = $request->validate([
             'actual_quantity' => 'required|numeric|min:0',
             'waste_quantity' => 'nullable|numeric|min:0',
             'expiry_date' => 'nullable|date|after:today',
+            'force' => 'nullable|boolean', // clôturer malgré un stock de matières insuffisant
         ]);
+        $force = (bool) ($validated['force'] ?? false);
 
-        $result = DB::transaction(function () use ($production, $validated) {
-            $bom = $production->bom->load('items.ingredient');
-            $totalCost = 0;
-            
-            // 1. Déduction des ingrédients
-            // Ratio de production (si on produit plus ou moins que prévu dans le BOM de base)
-            $ratio = $production->planned_quantity / $bom->quantity;
-            
-            foreach ($bom->items as $item) {
-                $requiredQty = $item->quantity * $ratio;
-                // On applique aussi le pourcentage de perte du BOM global sur chaque ingrédient?
-                // Généralement le waste_percentage du BOM est sur le produit fini, 
-                // mais si on perd 10% du produit fini, on a quand même consommé les ingrédients.
-                $consumedQty = $requiredQty * (1 + ($bom->waste_percentage / 100));
-                
-                $ingredient = $item->ingredient;
-                $ingredient->decrement('stock_quantity', $consumedQty);
-                
-                $totalCost += $consumedQty * $ingredient->cost_price;
+        $result = DB::transaction(function () use ($production, $validated, $force) {
+            // Verrou sur l'OF : empêche une double clôture simultanée
+            $production = Production::lockForUpdate()->findOrFail($production->id);
+            if ($production->status !== 'in_progress') {
+                abort(response()->json(['success' => false, 'message' => 'La production doit être en cours pour être clôturée.'], 422));
             }
 
-            // 2. Ajout du produit fini
-            $product = $production->product;
-            $product->increment('stock_quantity', $validated['actual_quantity']);
-            
-            // Mise à jour du prix de revient moyen du produit fini
-            $newCostPrice = $totalCost / ($validated['actual_quantity'] > 0 ? $validated['actual_quantity'] : 1);
-            $product->update(['cost_price' => $newCostPrice]);
+            $bom = $production->bom()->with('items')->firstOrFail();
+            $needs = $this->computeNeeds($bom, $production->planned_quantity);
 
-            // 3. Mise à jour de la production
+            // Verrouiller les ingrédients (ordre d'id constant pour éviter les interblocages)
+            $ingredients = Product::withTrashed()
+                ->whereIn('id', array_keys($needs))
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+
+            // 1. Contrôle du stock au moment de la clôture
+            $missing = [];
+            $shortages = [];
+            foreach ($needs as $ingredientId => $required) {
+                $ingredient = $ingredients->get($ingredientId);
+                if (!$ingredient || $ingredient->trashed()) {
+                    $missing[] = $ingredient?->name ?? "#{$ingredientId}";
+                    continue;
+                }
+                if ((float) $ingredient->stock_quantity < $required) {
+                    $shortages[] = [
+                        'ingredient_id' => $ingredient->id,
+                        'name' => $ingredient->name,
+                        'unit' => $ingredient->unit,
+                        'required' => round($required, 3),
+                        'available' => (float) $ingredient->stock_quantity,
+                        'missing' => round($required - (float) $ingredient->stock_quantity, 3),
+                    ];
+                }
+            }
+
+            if ($missing) {
+                abort(response()->json([
+                    'success' => false,
+                    'code' => 'missing_ingredients',
+                    'message' => 'Ingrédient(s) supprimé(s) dans la recette : ' . implode(', ', $missing) . '. Corrigez la recette avant de clôturer.',
+                ], 422));
+            }
+
+            if ($shortages && !$force) {
+                abort(response()->json([
+                    'success' => false,
+                    'code' => 'insufficient_stock',
+                    'message' => 'Stock de matières insuffisant pour clôturer cette production.',
+                    'shortages' => $shortages,
+                ], 422));
+            }
+
+            $movements = app(StockMovementService::class);
+            $note = $shortages ? 'Clôture forcée malgré un stock insuffisant' : null;
+
+            // 2. Consommation des ingrédients (journalisée)
+            $totalCost = 0;
+            foreach ($needs as $ingredientId => $required) {
+                $ingredient = $ingredients->get($ingredientId);
+                $totalCost += $required * (float) $ingredient->cost_price;
+
+                $movements->record($ingredient, -$required, StockMovement::TYPE_PRODUCTION_OUT, [
+                    'reference' => $production->reference,
+                    'source' => $production,
+                    'unit_cost' => (float) $ingredient->cost_price,
+                    'note' => $note,
+                ]);
+            }
+
+            // 3. Entrée du produit fini + coût moyen pondéré
+            $product = Product::withTrashed()->lockForUpdate()->findOrFail($production->product_id);
+            $actualQty = (float) $validated['actual_quantity'];
+
+            if ($actualQty > 0) {
+                $lotUnitCost = $totalCost / $actualQty;
+                $oldStock = max(0, (float) $product->stock_quantity);
+                $oldCost = (float) $product->cost_price;
+
+                // Si l'ancien stock n'a pas de coût connu, on prend directement le coût du lot
+                $newCostPrice = ($oldStock > 0 && $oldCost > 0)
+                    ? (($oldStock * $oldCost) + $totalCost) / ($oldStock + $actualQty)
+                    : $lotUnitCost;
+
+                $movements->record($product, $actualQty, StockMovement::TYPE_PRODUCTION_IN, [
+                    'reference' => $production->reference,
+                    'source' => $production,
+                    'unit_cost' => round($lotUnitCost, 2),
+                    'note' => $note,
+                ]);
+
+                $product->update(['cost_price' => round($newCostPrice, 2)]);
+            }
+
+            // 4. Mise à jour de l'OF
             $production->update([
                 'status' => 'completed',
-                'actual_quantity' => $validated['actual_quantity'],
+                'actual_quantity' => $actualQty,
                 'waste_quantity' => $validated['waste_quantity'] ?? 0,
                 'expiry_date' => $validated['expiry_date'] ?? null,
                 'total_cost' => $totalCost,
                 'completed_at' => Carbon::now(),
             ]);
 
-            return $production;
+            return ['production' => $production, 'forced' => (bool) $shortages];
         });
 
         return response()->json([
             'success' => true,
-            'message' => 'Production terminée et stocks mis à jour',
-            'data' => $result
+            'message' => $result['forced']
+                ? 'Production clôturée (forcée) — certains stocks de matières sont désormais négatifs.'
+                : 'Production terminée et stocks mis à jour',
+            'data' => $result['production'],
         ]);
     }
 
@@ -176,43 +246,65 @@ class ProductionController extends Controller
         $bom = Bom::with('items.ingredient')->findOrFail($request->bom_id);
         $this->authorizeTenant($request, $bom);
 
-        $ratio = $request->quantity / $bom->quantity;
+        $needs = $this->computeNeeds($bom, (float) $request->quantity);
+        $wasteFactor = 1 + ($bom->waste_percentage / 100);
+        $ingredients = $bom->items->pluck('ingredient', 'ingredient_id');
+
         $availability = [];
         $canProduce = true;
-        $maxPossible = PHP_FLOAT_MAX;
+        $maxPossible = null;
 
-        foreach ($bom->items as $item) {
-            $required = $item->quantity * $ratio * (1 + ($bom->waste_percentage / 100));
-            $available = $item->ingredient->stock_quantity;
-            
-            $possibleWithThis = $item->ingredient->quantity > 0 
-                ? ($available / ($item->quantity * (1 + ($bom->waste_percentage / 100)))) * $bom->quantity
-                : 0;
-            
-            if ($item->quantity > 0) {
-                 $maxPossible = min($maxPossible, ($available / ($item->quantity * (1 + ($bom->waste_percentage / 100)))) * $bom->quantity);
-            }
+        foreach ($needs as $ingredientId => $required) {
+            $ingredient = $ingredients->get($ingredientId);
+            $deleted = !$ingredient || $ingredient->trashed();
+            $available = $deleted ? 0 : (float) $ingredient->stock_quantity;
+
+            // Quantité de base consommée par recette pour cet ingrédient (mêmes lignes cumulées)
+            $perBom = $bom->items->where('ingredient_id', $ingredientId)->sum('quantity') * $wasteFactor;
+            $possible = $perBom > 0 ? max(0, $available / $perBom) * $bom->quantity : 0;
+            $maxPossible = $maxPossible === null ? $possible : min($maxPossible, $possible);
+
+            $sufficient = !$deleted && $available >= $required;
+            if (!$sufficient) $canProduce = false;
 
             $availability[] = [
-                'ingredient_id' => $item->ingredient_id,
-                'name' => $item->ingredient->name,
-                'required' => $required,
+                'ingredient_id' => $ingredientId,
+                'name' => $ingredient?->name ?? "#{$ingredientId}",
+                'required' => round($required, 3),
                 'available' => $available,
-                'sufficient' => $available >= $required,
-                'unit' => $item->ingredient->unit
+                'sufficient' => $sufficient,
+                'deleted' => $deleted,
+                'unit' => $ingredient?->unit,
             ];
-
-            if ($available < $required) $canProduce = false;
         }
 
         return response()->json([
             'success' => true,
             'data' => [
                 'can_produce' => $canProduce,
-                'max_possible' => floor($maxPossible * 1000) / 1000,
+                'max_possible' => floor(($maxPossible ?? 0) * 1000) / 1000,
                 'details' => $availability
             ]
         ]);
+    }
+
+    /**
+     * Quantité à consommer par ingrédient pour produire $quantity (perte incluse).
+     * Les lignes d'un même ingrédient sont cumulées.
+     *
+     * @return array<int, float> ingredient_id => quantité requise
+     */
+    private function computeNeeds(Bom $bom, float $quantity): array
+    {
+        $ratio = $quantity / $bom->quantity;
+        $wasteFactor = 1 + ($bom->waste_percentage / 100);
+
+        $needs = [];
+        foreach ($bom->items as $item) {
+            $needs[$item->ingredient_id] = ($needs[$item->ingredient_id] ?? 0) + $item->quantity * $ratio * $wasteFactor;
+        }
+
+        return $needs;
     }
 
     public function downloadReport(Request $request, Production $production)

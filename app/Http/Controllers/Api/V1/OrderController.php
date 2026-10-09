@@ -6,11 +6,14 @@ use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
+use App\Models\StockMovement;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Notifications\LowStockNotification;
 use App\Notifications\NewOrderNotification;
 use App\Services\PushNotificationService;
+use App\Services\StockMovementService;
+use App\Services\VatService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -78,6 +81,7 @@ class OrderController extends Controller
             'due_date'       => 'nullable|date',                   // échéance du crédit (null = indéfinie)
             'discount_amount'=> 'nullable|numeric|min:0',
             'tax_amount'     => 'nullable|numeric|min:0',
+            'vat_rate'       => 'nullable|numeric|min:0|max:100',
             'notes'          => 'nullable|string',
         ]);
 
@@ -108,6 +112,7 @@ class OrderController extends Controller
         return DB::transaction(function () use ($request, $tenantId, $userId, $mode) {
             $subtotal = 0;
             $orderItemsData = [];
+            $stockMovementIds = [];
 
             foreach ($request->items as $item) {
                 $product = Product::where('tenant_id', $tenantId)->lockForUpdate()->findOrFail($item['product_id']);
@@ -136,10 +141,13 @@ class OrderController extends Controller
                     'subtotal'    => $itemSubtotal,
                 ];
 
-                $product->decrement('stock_quantity', $item['quantity']);
+                $stockMovementIds[] = app(StockMovementService::class)
+                    ->record($product, -(float) $item['quantity'], StockMovement::TYPE_SALE, [
+                        'unit_cost' => (float) $product->cost_price,
+                    ])->id;
 
                 // Notify owner if stock just crossed the alert threshold
-                $freshQty = $product->fresh()->stock_quantity;
+                $freshQty = $product->stock_quantity;
                 if ($product->type !== 'service' && $freshQty <= $product->stock_alert && $freshQty >= 0) {
                     $ownerId = Tenant::find($tenantId)?->owner_id;
                     $owner = $ownerId ? User::find($ownerId) : null;
@@ -157,9 +165,8 @@ class OrderController extends Controller
                 }
             }
 
-            $tax      = $request->tax_amount ?? 0;
             $discount = $request->discount_amount ?? 0;
-            $total    = $subtotal + $tax - $discount;
+            $tax      = $request->tax_amount ?? 0; // montant taxe libre (hors TVA structurée)
 
             $payments  = $request->payments ?? [];
             $cashPaid  = collect($payments)->sum('amount'); // argent réel reçu maintenant
@@ -167,6 +174,18 @@ class OrderController extends Controller
             $customer = $request->customer_id
                 ? \App\Models\Customer::where('tenant_id', $tenantId)->lockForUpdate()->find($request->customer_id)
                 : null;
+
+            // TVA structurée (cascade : override > client > tenant)
+            $tenant     = \App\Models\Tenant::find($tenantId);
+            $vatSvc     = app(VatService::class);
+            $vatRate    = $vatSvc->resolveRate(
+                $request->has('vat_rate') ? (float) $request->vat_rate : null,
+                $customer,
+                $tenant
+            );
+            $subtotalHt = round($subtotal - $discount, 2);
+            $vatAmount  = $vatSvc->computeAmount($subtotalHt, $vatRate);
+            $total      = $subtotalHt + $vatAmount + $tax;
 
             // ── Vente sur AVANCE : on pioche dans le dépôt du client ──
             if ($mode === 'deposit') {
@@ -202,7 +221,10 @@ class OrderController extends Controller
                 'payment_status'  => $paymentStatus,
                 'payment_method'  => $primaryMethod,
                 'subtotal'        => $subtotal,
+                'subtotal_ht'     => $subtotalHt,
                 'tax_amount'      => $tax,
+                'vat_rate'        => $vatRate,
+                'vat_amount'      => $vatAmount,
                 'discount_amount' => $discount,
                 'total_amount'    => $total,
                 'paid_amount'     => $paidAmount,
@@ -211,6 +233,13 @@ class OrderController extends Controller
             ]);
 
             $order->items()->createMany($orderItemsData);
+
+            // Rattacher les mouvements de stock à la commande désormais créée
+            StockMovement::whereIn('id', $stockMovementIds)->update([
+                'reference'   => $order->reference,
+                'source_type' => $order->getMorphClass(),
+                'source_id'   => $order->id,
+            ]);
 
             // Paiements réels détaillés
             foreach ($payments as $p) {
@@ -273,9 +302,16 @@ class OrderController extends Controller
         $order = Order::where('tenant_id', $tenantId)->findOrFail($id);
 
         return DB::transaction(function () use ($order) {
+            $movements = app(StockMovementService::class);
             foreach ($order->items as $item) {
-                if ($item->product_id) {
-                    Product::where('id', $item->product_id)->increment('stock_quantity', $item->quantity);
+                $product = $item->product_id
+                    ? Product::withTrashed()->lockForUpdate()->find($item->product_id)
+                    : null;
+                if ($product) {
+                    $movements->record($product, (float) $item->quantity, StockMovement::TYPE_SALE_CANCEL, [
+                        'reference' => $order->reference,
+                        'source'    => $order,
+                    ]);
                 }
             }
 

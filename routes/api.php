@@ -286,6 +286,7 @@ Route::prefix('v1')->group(function () {
                 Route::delete('/{id}/force',  [ProductController::class, 'forceDelete']);
                 Route::get('/{product}', [ProductController::class, 'show']);
                 Route::get('/{product}/stats', [ProductController::class, 'stats']);
+                Route::get('/{product}/stock-movements', [ProductController::class, 'stockMovements']);
                 Route::match(['PUT', 'PATCH'], '/{product}', [ProductController::class, 'update']);
                 Route::delete('/{product}', [ProductController::class, 'destroy']);
             });

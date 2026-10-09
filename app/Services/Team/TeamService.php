@@ -5,6 +5,7 @@ namespace App\Services\Team;
 use App\Models\ActivityLog;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Notifications\TeamInvitationNotification;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -62,10 +63,12 @@ class TeamService
 
         $role = $data['role'] ?? 'employee';
 
-        // S'assurer que le rôle comptable existe et appliquer ses permissions
+        // Appliquer les permissions par défaut selon le rôle
         if ($role === 'comptable') {
             \Spatie\Permission\Models\Role::firstOrCreate(['name' => 'comptable', 'guard_name' => 'sanctum']);
             $user->update(['module_permissions' => User::comptablePermissions()]);
+        } elseif ($role === 'employee' && empty($user->module_permissions)) {
+            $user->update(['module_permissions' => User::defaultEmployeePermissions()]);
         }
 
         $user->syncRoles([$role]);
@@ -77,6 +80,15 @@ class TeamService
             subject:    $user,
             properties: ['role' => $role, 'is_new' => !$existing],
         );
+
+        try {
+            $user->notify(new TeamInvitationNotification($tenant, $invitedBy->name, $tempPassword));
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('TeamInvitation mail failed', [
+                'user_email' => $user->email,
+                'error'      => $e->getMessage(),
+            ]);
+        }
 
         return ['user' => $user->fresh('roles'), 'temp_password' => $tempPassword];
     }
