@@ -11,42 +11,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
-// ── Helpers (préfixés pour ne pas entrer en conflit avec les autres fichiers) ──
-
-function prodTenant(): Tenant
-{
-    return Tenant::create([
-        'name'         => 'Boulangerie Test',
-        'slug'         => 'boulangerie-' . uniqid(),
-        'industry'     => 'alimentaire',
-        'profile_type' => 'manufacturer',
-        'plan'         => 'demarrage',
-        'is_active'    => true,
-    ]);
-}
-
-function prodOwner(Tenant $tenant): User
-{
-    $user = User::factory()->create(['tenant_id' => $tenant->id]);
-    $tenant->update(['owner_id' => $user->id]);
-    try {
-        $user->assignRole('admin');
-    } catch (\Throwable) {
-        $user->update(['module_permissions' => ['orders' => ['create' => true, 'view' => true, 'delete' => true]]]);
-    }
-    return $user;
-}
-
-function prodProduct(Tenant $tenant, array $attrs): Product
-{
-    return Product::create(array_merge([
-        'tenant_id'     => $tenant->id,
-        'type'          => 'product',
-        'unit'          => 'pièce',
-        'selling_price' => 0,
-        'cost_price'    => 0,
-    ], $attrs));
-}
+// prodTenant / prodOwner / prodProduct : tests/Helpers.php
 
 /**
  * Recette : 100 pains = 25 kg farine (450/kg) + 1 kg levure (2000/kg), sans perte.
@@ -228,5 +193,30 @@ describe('Historique des mouvements', function () {
             ->assertOk()
             ->assertJsonPath('data.total', 2)
             ->assertJsonPath('data.data.0.type', StockMovement::TYPE_SALE_CANCEL);
+    });
+});
+
+describe('Ventes regroupées par jour', function () {
+    it('renvoie un total par jour hors ventes annulées, du plus récent au plus ancien', function () {
+        $s = prodSetup(painStock: 10);
+        $mk = fn ($ref, $amount, $date, $status = 'completed') => Order::create([
+            'tenant_id' => $s['tenant']->id, 'user_id' => $s['user']->id, 'reference' => $ref,
+            'status' => $status, 'payment_status' => 'paid', 'subtotal' => $amount,
+            'total_amount' => $amount, 'paid_amount' => $amount,
+        ])->forceFill(['created_at' => $date])->save();
+
+        $mk('A', 1000, '2026-11-30 09:00:00');
+        $mk('B', 2500, '2026-11-30 18:00:00');
+        $mk('C', 9999, '2026-11-30 19:00:00', 'cancelled');
+        $mk('D', 500,  '2026-11-28 10:00:00');
+
+        $resp = $this->actingAs($s['user'], 'sanctum')->getJson('/api/v1/orders/days')->assertOk();
+
+        expect($resp->json('days.0.date'))->toBe('2026-11-30');
+        expect($resp->json('days.0.sales_count'))->toBe(2);
+        expect((float) $resp->json('days.0.total_amount'))->toBe(3500.0);
+        expect($resp->json('days.0.cancelled_count'))->toBe(1);
+        expect($resp->json('days.1.date'))->toBe('2026-11-28');
+        expect($resp->json('meta.total'))->toBe(2);
     });
 });

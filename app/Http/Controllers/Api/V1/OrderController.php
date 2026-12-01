@@ -24,12 +24,56 @@ class OrderController extends Controller
 {
     public function index(Request $request)
     {
-        $user     = Auth::user();
-        $tenantId = $user->tenant_id;
-
-        $query = Order::where('tenant_id', $tenantId)
+        $orders = $this->filteredQuery($request)
             ->with(['customer', 'user'])
-            ->latest();
+            ->latest()
+            ->paginate(min(100, $request->per_page ?? 15));
+
+        return response()->json([
+            'orders' => $orders->items(),
+            'meta'   => [
+                'current_page' => $orders->currentPage(),
+                'last_page'    => $orders->lastPage(),
+                'total'        => $orders->total(),
+            ]
+        ]);
+    }
+
+    /**
+     * Ventes regroupées par jour (paginé par jour) : nombre de ventes et total encaissable,
+     * hors ventes annulées. Le détail d'un jour se charge via index(start_date = end_date = jour).
+     */
+    public function days(Request $request)
+    {
+        $days = $this->filteredQuery($request)
+            ->selectRaw('DATE(created_at) as day')
+            ->selectRaw("SUM(CASE WHEN status <> 'cancelled' THEN 1 ELSE 0 END) as sales_count")
+            ->selectRaw("SUM(CASE WHEN status <> 'cancelled' THEN total_amount ELSE 0 END) as total_amount")
+            ->selectRaw("SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) as cancelled_count")
+            ->groupByRaw('DATE(created_at)')
+            ->orderByDesc('day')
+            ->paginate(min(60, $request->per_page ?? 10));
+
+        return response()->json([
+            'days' => collect($days->items())->map(fn ($d) => [
+                'date'            => (string) $d->day,
+                'sales_count'     => (int) $d->sales_count,
+                'total_amount'    => (float) $d->total_amount,
+                'cancelled_count' => (int) $d->cancelled_count,
+            ]),
+            'meta' => [
+                'current_page' => $days->currentPage(),
+                'last_page'    => $days->lastPage(),
+                'total'        => $days->total(),
+            ],
+        ]);
+    }
+
+    /** Filtres communs à la liste et au regroupement par jour. */
+    private function filteredQuery(Request $request)
+    {
+        $user  = Auth::user();
+        $query = Order::where('tenant_id', $user->tenant_id);
 
         // Employees only see their own orders
         if (!$user->isTenantAdmin()) {
@@ -52,16 +96,7 @@ class OrderController extends Controller
             $query->whereDate('created_at', '<=', $request->end_date);
         }
 
-        $orders = $query->paginate(min(100, $request->per_page ?? 15));
-
-        return response()->json([
-            'orders' => $orders->items(),
-            'meta'   => [
-                'current_page' => $orders->currentPage(),
-                'last_page'    => $orders->lastPage(),
-                'total'        => $orders->total(),
-            ]
-        ]);
+        return $query;
     }
 
     public function store(Request $request)

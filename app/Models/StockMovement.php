@@ -13,6 +13,7 @@ class StockMovement extends Model
     public const TYPE_SALE           = 'sale';
     public const TYPE_SALE_CANCEL    = 'sale_cancel';
     public const TYPE_PURCHASE       = 'purchase';
+    public const TYPE_INVENTORY      = 'inventory';
 
     protected $fillable = [
         'tenant_id', 'product_id', 'user_id', 'type', 'quantity',
@@ -35,6 +36,7 @@ class StockMovement extends Model
             self::TYPE_SALE           => 'Vente',
             self::TYPE_SALE_CANCEL    => 'Annulation de vente',
             self::TYPE_PURCHASE       => 'Réception fournisseur',
+            self::TYPE_INVENTORY      => 'Ajustement d\'inventaire',
         ];
     }
 

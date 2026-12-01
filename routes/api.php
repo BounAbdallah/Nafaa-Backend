@@ -291,6 +291,17 @@ Route::prefix('v1')->group(function () {
                 Route::delete('/{product}', [ProductController::class, 'destroy']);
             });
 
+            // Inventaires physiques
+            Route::prefix('inventories')->group(function () {
+                $ic = \App\Http\Controllers\Api\V1\Inventory\InventoryController::class;
+                Route::get('/',                    [$ic, 'index']);
+                Route::post('/',                   [$ic, 'store']);
+                Route::get('/{inventory}',         [$ic, 'show']);
+                Route::patch('/{inventory}/items', [$ic, 'updateItems']);
+                Route::post('/{inventory}/validate', [$ic, 'validateInventory']);
+                Route::post('/{inventory}/cancel', [$ic, 'cancel']);
+            });
+
             // Catégories
             Route::apiResource('/categories', \App\Http\Controllers\Api\V1\Products\CategoryController::class);
 
@@ -343,6 +354,7 @@ Route::prefix('v1')->group(function () {
             Route::prefix('orders')->group(function () {
                 Route::get('/meta',               [OrderController::class, 'meta']);
                 Route::get('/',                   [OrderController::class, 'index']);
+                Route::get('/days',               [OrderController::class, 'days']);
                 Route::post('/',                  [OrderController::class, 'store']);
                 Route::get('/{order}',            [OrderController::class, 'show']);
                 Route::delete('/{order}',         [OrderController::class, 'destroy']);
