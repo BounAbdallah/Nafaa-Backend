@@ -50,4 +50,12 @@ describe('Modules de l\'abonnement', function () {
     it('ne restreint rien sans pack ni réglage', function () {
         expect(prodTenant()->effectiveModules())->toBeNull();
     });
+
+    it('reconnaît le crédit et la comptabilité cochés parmi les modules du pack', function () {
+        $pack = Pack::create(['name' => 'Ent', 'slug' => 'ent', 'price' => 5000, 'period' => 'monthly', 'features' => ['dashboard', 'accounting', 'credit']]);
+        $tenant = prodTenant();
+        $tenant->update(['pack_id' => $pack->id]);
+
+        expect($tenant->fresh()->effectiveFeatures())->toEqualCanonicalizing(['accounting', 'credit']);
+    });
 });

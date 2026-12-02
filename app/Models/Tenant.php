@@ -145,11 +145,20 @@ class Tenant extends Model
 
         $pack = $this->currentPack();
         if ($pack) {
-            return array_values(is_array($pack->addons) ? $pack->addons : []);
+            // Les options peuvent être cochées dans les modules du pack ou dans ses addons
+            $fromModules = array_intersect(self::OPTIONAL_FEATURES, is_array($pack->features) ? $pack->features : []);
+
+            return array_values(array_unique(array_merge(
+                is_array($pack->addons) ? $pack->addons : [],
+                $fromModules
+            )));
         }
 
         return is_array($explicit) ? array_values($explicit) : [];
     }
+
+    /** Fonctionnalités optionnelles (hors modules de navigation). */
+    public const OPTIONAL_FEATURES = ['credit', 'accounting'];
 
     /**
      * L'espace dispose-t-il d'une fonctionnalité optionnelle (ex: 'credit') ?
