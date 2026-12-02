@@ -11,6 +11,7 @@
         "laravel/horizon": "^5.28",
         "laravel/sanctum": "^4.0",
         "laravel/tinker": "^2.10",
+        "minishlink/web-push": "^10.1",
         "phpoffice/phpspreadsheet": "^5.7",
         "predis/predis": "^2.3",
         "smalot/pdfparser": "^2.12",

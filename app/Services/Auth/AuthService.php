@@ -82,7 +82,11 @@ class AuthService
 
     public function logout(User $user): void
     {
-        $user->currentAccessToken()->delete();
+        // Un jeton absent ou transitoire (connexion par cookie) n'a rien à supprimer
+        $token = $user->currentAccessToken();
+        if ($token instanceof \Laravel\Sanctum\PersonalAccessToken) {
+            $token->delete();
+        }
     }
 
     public function sendPasswordResetLink(string $email): string

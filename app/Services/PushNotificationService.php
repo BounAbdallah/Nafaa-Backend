@@ -70,8 +70,9 @@ class PushNotificationService
      */
     public function sendToTenantAdmins(int $tenantId, string $title, string $body, array $data = []): void
     {
+        // Les propriétaires d'espace ont le rôle Spatie « admin » (la table users n'a pas de colonne role)
         $admins = User::where('tenant_id', $tenantId)
-            ->where('role', 'owner')
+            ->role('admin', 'sanctum')
             ->get();
 
         foreach ($admins as $admin) {
