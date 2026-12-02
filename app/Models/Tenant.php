@@ -106,6 +106,27 @@ class Tenant extends Model
     }
 
     /**
+     * Modules auxquels l'espace a droit : réglage du Super Admin s'il existe,
+     * sinon les modules du pack. null = aucune restriction (ni pack ni réglage).
+     */
+    public function effectiveModules(): ?array
+    {
+        $explicit = $this->settings['enabled_modules'] ?? null;
+        if (is_array($explicit)) {
+            return array_values($explicit);
+        }
+
+        if ($this->pack_id) {
+            $this->loadMissing('pack');
+            if ($this->pack && is_array($this->pack->features)) {
+                return array_values($this->pack->features);
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * L'espace dispose-t-il d'une fonctionnalité optionnelle (ex: 'credit') ?
      * Source : settings->features (alimenté par le pack et/ou un override admin).
      */
@@ -145,7 +166,7 @@ class Tenant extends Model
 
     public function getPlanLimits(): array
     {
-        if ($this->pack) {
+        if ($this->pack && is_array($this->pack->limits)) {
             return $this->pack->limits;
         }
 
