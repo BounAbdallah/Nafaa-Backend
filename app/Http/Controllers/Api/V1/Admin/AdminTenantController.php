@@ -118,11 +118,11 @@ class AdminTenantController extends Controller
         if (isset($data['pack_id'])) {
             $pack = \App\Models\Pack::find($data['pack_id']);
             $data['plan'] = $pack->slug;
-            if ($pack->features) {
-                $currentSettings = $tenant->settings ?? [];
-                $currentSettings['enabled_modules'] = $pack->features;
-                $data['settings'] = $currentSettings;
-            }
+            // Nouveau pack : ses modules et fonctionnalités s'appliquent,
+            // les activations manuelles précédentes sont abandonnées.
+            $data['settings'] = \App\Models\Tenant::withoutOverrides(
+                array_merge($tenant->settings ?? [], $data['settings'] ?? [])
+            );
         }
 
         // Appliquer tous les champs non-null (array_filter retire false → is_active géré séparément)
@@ -171,10 +171,20 @@ class AdminTenantController extends Controller
             'features.*'        => ['string'],
         ]);
 
+        $tenant->loadMissing('pack');
+        $pack     = $tenant->pack;
         $settings = $tenant->settings ?? [];
-        $settings['enabled_modules'] = $data['enabled_modules'];
+
+        // Un réglage identique au pack n'est pas une exception : le pack
+        // continue de s'appliquer (et ses futures modifications aussi).
+        $modules = array_values($data['enabled_modules']);
+        $settings['enabled_modules']  = $modules;
+        $settings['modules_override'] = ! $pack || ! self::sameSet($modules, $pack->features ?? []);
+
         if ($request->exists('features')) {
-            $settings['features'] = array_values($data['features'] ?? []);
+            $features = array_values($data['features'] ?? []);
+            $settings['features']          = $features;
+            $settings['features_override'] = ! $pack || ! self::sameSet($features, $pack->addons ?? []);
         }
         $tenant->update(['settings' => $settings]);
 
@@ -265,5 +275,13 @@ class AdminTenantController extends Controller
         $tenant->forceDelete();
 
         return response()->json(['success' => true, 'message' => "L'espace {$name} a été supprimé définitivement."]);
+    }
+
+    private static function sameSet(array $a, array $b): bool
+    {
+        sort($a);
+        sort($b);
+
+        return array_values($a) === array_values($b);
     }
 }

@@ -106,33 +106,77 @@ class Tenant extends Model
     }
 
     /**
-     * Modules auxquels l'espace a droit : réglage du Super Admin s'il existe,
-     * sinon les modules du pack. null = aucune restriction (ni pack ni réglage).
+     * Modules auxquels l'espace a droit.
+     *  - Activation manuelle du Super Admin (settings.modules_override) : prioritaire.
+     *  - Sinon les modules du pack, lus en direct : modifier un pack s'applique
+     *    tout de suite à tous ses abonnés.
+     *  - Sans pack : ancien réglage enregistré s'il existe.
+     * null = aucune restriction connue (ni pack ni réglage).
      */
     public function effectiveModules(): ?array
     {
-        $explicit = $this->settings['enabled_modules'] ?? null;
-        if (is_array($explicit)) {
+        $settings = $this->settings ?? [];
+        $explicit = $settings['enabled_modules'] ?? null;
+
+        if (! empty($settings['modules_override']) && is_array($explicit)) {
             return array_values($explicit);
         }
 
-        if ($this->pack_id) {
-            $this->loadMissing('pack');
-            if ($this->pack && is_array($this->pack->features)) {
-                return array_values($this->pack->features);
-            }
+        $pack = $this->currentPack();
+        if ($pack && is_array($pack->features) && $pack->features !== []) {
+            return array_values($pack->features);
         }
 
-        return null;
+        return is_array($explicit) ? array_values($explicit) : null;
+    }
+
+    /**
+     * Fonctionnalités optionnelles (credit, accounting) dont dispose l'espace.
+     * Même logique que les modules : activation manuelle > pack > ancien réglage.
+     */
+    public function effectiveFeatures(): array
+    {
+        $settings = $this->settings ?? [];
+        $explicit = $settings['features'] ?? null;
+
+        if (! empty($settings['features_override']) && is_array($explicit)) {
+            return array_values($explicit);
+        }
+
+        $pack = $this->currentPack();
+        if ($pack) {
+            return array_values(is_array($pack->addons) ? $pack->addons : []);
+        }
+
+        return is_array($explicit) ? array_values($explicit) : [];
     }
 
     /**
      * L'espace dispose-t-il d'une fonctionnalité optionnelle (ex: 'credit') ?
-     * Source : settings->features (alimenté par le pack et/ou un override admin).
      */
     public function hasFeature(string $key): bool
     {
-        return in_array($key, $this->settings['features'] ?? [], true);
+        return in_array($key, $this->effectiveFeatures(), true);
+    }
+
+    /**
+     * Retire les activations manuelles : le pack redevient la référence.
+     */
+    public static function withoutOverrides(array $settings): array
+    {
+        unset($settings['modules_override'], $settings['features_override']);
+
+        return $settings;
+    }
+
+    private function currentPack(): ?Pack
+    {
+        if (! $this->pack_id) {
+            return null;
+        }
+        $this->loadMissing('pack');
+
+        return $this->pack;
     }
 
     /**
