@@ -89,11 +89,12 @@ class OrderController extends Controller
         }
 
         if ($request->filled('start_date')) {
-            $query->whereDate('created_at', '>=', $request->start_date);
+            // Bornes explicites (et non whereDate) pour que l'index (tenant_id, created_at) soit utilisé
+            $query->where('created_at', '>=', \Illuminate\Support\Carbon::parse($request->start_date)->startOfDay());
         }
 
         if ($request->filled('end_date')) {
-            $query->whereDate('created_at', '<=', $request->end_date);
+            $query->where('created_at', '<=', \Illuminate\Support\Carbon::parse($request->end_date)->endOfDay());
         }
 
         return $query;
