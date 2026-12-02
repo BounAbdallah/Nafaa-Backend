@@ -27,8 +27,12 @@ class ProductController extends Controller
             $query->where(fn($q) => $q->where('category', $request->category)->orWhere('category_id', $request->category));
         }
         if ($request->filled('active'))   $query->where('is_active', $request->boolean('active'));
+        // Nombre total de produits en stock bas (mêmes filtres, toutes pages confondues)
+        $lowStock = fn ($q) => $q->whereRaw('stock_quantity <= stock_alert')->whereIn('type', ['product', 'material']);
+        $lowStockCount = $lowStock(clone $query)->count();
+
         if ($request->boolean('low_stock')) {
-            $query->whereRaw('stock_quantity <= stock_alert')->whereIn('type', ['product', 'material']);
+            $lowStock($query);
         }
 
         $sortMap = ['name' => 'name', 'price' => 'selling_price', 'stock' => 'stock_quantity', 'date' => 'created_at'];
@@ -47,6 +51,7 @@ class ProductController extends Controller
                     'per_page'     => $products->perPage(),
                     'current_page' => $products->currentPage(),
                     'last_page'    => $products->lastPage(),
+                    'low_stock_count' => $lowStockCount,
                 ],
             ],
         ]);

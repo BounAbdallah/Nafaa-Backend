@@ -295,6 +295,7 @@ Route::prefix('v1')->group(function () {
             Route::prefix('inventories')->group(function () {
                 $ic = \App\Http\Controllers\Api\V1\Inventory\InventoryController::class;
                 Route::get('/',                    [$ic, 'index']);
+                Route::get('/valuation',           [$ic, 'valuation']);
                 Route::post('/',                   [$ic, 'store']);
                 Route::get('/{inventory}',         [$ic, 'show']);
                 Route::patch('/{inventory}/items', [$ic, 'updateItems']);

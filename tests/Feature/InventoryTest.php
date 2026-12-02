@@ -131,3 +131,22 @@ describe('Inventaire', function () {
         $this->actingAs($other, 'sanctum')->getJson("/api/v1/inventories/{$inv['id']}")->assertForbidden();
     });
 });
+
+describe('Valorisation du stock', function () {
+    it('calcule la valeur au prix d\'achat et de vente, sans les services ni les stocks négatifs', function () {
+        $s = invSetup(); // Coca 20 × 300, Fanta 10 × 250, Riz (matière) 50 × 400
+        $s['coca']->update(['selling_price' => 500]);
+        $s['fanta']->update(['selling_price' => 400]);
+        prodProduct($s['tenant'], ['name' => 'Négatif', 'stock_quantity' => -4, 'cost_price' => 1000]);
+
+        $resp = $this->actingAs($s['owner'], 'sanctum')->getJson('/api/v1/inventories/valuation')->assertOk();
+
+        expect((float) $resp->json('data.value_cost'))->toBe(6000.0 + 2500.0 + 20000.0);
+        expect((float) $resp->json('data.value_selling'))->toBe(10000.0 + 4000.0);
+        expect((float) $resp->json('data.materials_value'))->toBe(20000.0);
+        expect($resp->json('data.negative_count'))->toBe(1);
+        expect($resp->json('data.in_stock_count'))->toBe(3);
+        expect($resp->json('data.by_category.0.category'))->toBe('Sans catégorie'); // Riz 20 000
+        expect($resp->json('data.top_products.0.name'))->toBe('Riz');
+    });
+});

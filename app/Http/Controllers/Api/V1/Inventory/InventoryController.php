@@ -40,6 +40,85 @@ class InventoryController extends Controller
         return response()->json(['success' => true, 'data' => $inventories]);
     }
 
+    /**
+     * Valorisation du stock en temps réel (calculée à la volée en SQL) :
+     * valeur au prix d'achat, au prix de vente, marge potentielle, ventilation par catégorie.
+     * Les stocks négatifs ne sont pas valorisés.
+     */
+    public function valuation(Request $request): JsonResponse
+    {
+        abort_unless($request->user()->isTenantAdmin(), 403, 'Accès réservé aux administrateurs.');
+        $tenantId = $request->user()->tenant_id;
+
+        $base = fn () => Product::where('products.tenant_id', $tenantId)
+            ->whereIn('products.type', ['product', 'material']);
+
+        $positive = 'CASE WHEN products.stock_quantity > 0 THEN products.stock_quantity ELSE 0 END';
+
+        $totals = $base()
+            ->selectRaw("COALESCE(SUM($positive * products.cost_price), 0) as value_cost")
+            ->selectRaw("COALESCE(SUM($positive * products.selling_price), 0) as value_selling")
+            ->selectRaw("COALESCE(SUM($positive), 0) as units")
+            ->selectRaw('SUM(CASE WHEN products.stock_quantity > 0 THEN 1 ELSE 0 END) as in_stock_count')
+            ->selectRaw('SUM(CASE WHEN products.stock_quantity <= 0 THEN 1 ELSE 0 END) as out_of_stock_count')
+            ->selectRaw('SUM(CASE WHEN products.stock_quantity > 0 AND products.stock_quantity <= products.stock_alert THEN 1 ELSE 0 END) as low_stock_count')
+            ->selectRaw('SUM(CASE WHEN products.stock_quantity < 0 THEN 1 ELSE 0 END) as negative_count')
+            ->selectRaw("SUM(CASE WHEN products.stock_quantity > 0 AND (products.cost_price IS NULL OR products.cost_price = 0) THEN 1 ELSE 0 END) as missing_cost_count")
+            ->selectRaw("COALESCE(SUM(CASE WHEN products.type = 'material' THEN $positive * products.cost_price ELSE 0 END), 0) as materials_value")
+            ->first();
+
+        $byCategory = $base()
+            ->leftJoin('categories', 'categories.id', '=', 'products.category_id')
+            ->where('products.stock_quantity', '>', 0)
+            ->groupBy('products.category_id', 'categories.name')
+            ->selectRaw('products.category_id, categories.name as category')
+            ->selectRaw('SUM(products.stock_quantity * products.cost_price) as value_cost')
+            ->selectRaw('SUM(products.stock_quantity * products.selling_price) as value_selling')
+            ->selectRaw('COUNT(*) as products_count')
+            ->orderByDesc('value_cost')
+            ->get();
+
+        $topProducts = $base()
+            ->where('stock_quantity', '>', 0)
+            ->orderByRaw('stock_quantity * cost_price DESC')
+            ->limit(5)
+            ->get(['id', 'name', 'unit', 'stock_quantity', 'cost_price'])
+            ->map(fn ($p) => [
+                'id'         => $p->id,
+                'name'       => $p->name,
+                'unit'       => $p->unit,
+                'quantity'   => (float) $p->stock_quantity,
+                'value_cost' => round((float) $p->stock_quantity * (float) $p->cost_price, 2),
+            ]);
+
+        $valueCost = (float) $totals->value_cost;
+        $valueSelling = (float) $totals->value_selling;
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'value_cost'         => round($valueCost, 2),
+                'value_selling'      => round($valueSelling, 2),
+                'potential_margin'   => round($valueSelling - $valueCost, 2),
+                'materials_value'    => round((float) $totals->materials_value, 2),
+                'units'              => (float) $totals->units,
+                'in_stock_count'     => (int) $totals->in_stock_count,
+                'out_of_stock_count' => (int) $totals->out_of_stock_count,
+                'low_stock_count'    => (int) $totals->low_stock_count,
+                'negative_count'     => (int) $totals->negative_count,
+                'missing_cost_count' => (int) $totals->missing_cost_count,
+                'by_category'        => $byCategory->map(fn ($c) => [
+                    'category'       => $c->category ?? 'Sans catégorie',
+                    'value_cost'     => round((float) $c->value_cost, 2),
+                    'value_selling'  => round((float) $c->value_selling, 2),
+                    'products_count' => (int) $c->products_count,
+                ]),
+                'top_products'       => $topProducts,
+                'computed_at'        => now()->toIso8601String(),
+            ],
+        ]);
+    }
+
     public function store(Request $request): JsonResponse
     {
         $user = $request->user();
