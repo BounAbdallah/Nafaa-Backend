@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Bom extends Model
 {
+    use \App\Models\Concerns\BelongsToTenant;
     protected $fillable = [
         'tenant_id', 'product_id', 'name', 'quantity', 'waste_percentage', 'is_active'
     ];

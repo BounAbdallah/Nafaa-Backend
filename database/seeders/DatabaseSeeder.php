@@ -65,16 +65,24 @@ class DatabaseSeeder extends Seeder
         ]);
 
         // ── Compte super_admin de démonstration ───────────────────────────
+        // SEC-007 : plus de mot de passe en clair dans le dépôt (public).
+        // Définir SUPER_ADMIN_EMAIL / SUPER_ADMIN_PASSWORD dans le .env avant de lancer le seeder ;
+        // sinon un mot de passe aléatoire est généré et affiché une seule fois.
+        $superAdminPassword = env('SUPER_ADMIN_PASSWORD') ?: \Illuminate\Support\Str::password(20);
         $superAdmin = User::firstOrCreate(
-            ['email' => 'admin@nafaa.app'],
+            ['email' => env('SUPER_ADMIN_EMAIL', 'admin@nafaa.app')],
             [
                 'name'              => 'Super Admin NAFAA',
-                'password'          => Hash::make('Nafaa@2026'),
+                'password'          => Hash::make($superAdminPassword),
                 'email_verified_at' => now(),
                 'is_active'         => true,
                 'locale'            => 'fr',
             ]
         );
         $superAdmin->assignRole($superAdminRole);
+
+        if ($superAdmin->wasRecentlyCreated && ! env('SUPER_ADMIN_PASSWORD')) {
+            $this->command?->warn("Mot de passe super admin généré (à noter et changer) : {$superAdminPassword}");
+        }
     }
 }

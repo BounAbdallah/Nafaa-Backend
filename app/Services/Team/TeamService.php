@@ -42,6 +42,14 @@ class TeamService
             ]);
         }
 
+        // Un compte plateforme (super admin, admin pays, ambassadeur) n'a pas d'espace :
+        // le rattacher à un espace lui retirerait ses rôles via syncRoles (SEC-002).
+        if ($existing && $existing->roles()->exists()) {
+            throw ValidationException::withMessages([
+                'email' => ['Cet utilisateur ne peut pas être invité dans un espace de travail.'],
+            ]);
+        }
+
         $tempPassword = $existing ? null : Str::password(12);
 
         if ($existing) {
@@ -69,6 +77,8 @@ class TeamService
             $user->update(['module_permissions' => User::comptablePermissions()]);
         } elseif ($role === 'employee' && empty($user->module_permissions)) {
             $user->update(['module_permissions' => User::defaultEmployeePermissions()]);
+        } elseif ($role === 'viewer') {
+            $user->update(['module_permissions' => User::viewerPermissions()]);
         }
 
         $user->syncRoles([$role]);
@@ -107,8 +117,27 @@ class TeamService
             ]);
         }
 
+        if ((int) $tenant->owner_id === (int) $user->id && $role !== 'admin') {
+            throw ValidationException::withMessages([
+                'user' => ['Le propriétaire de l\'espace doit rester administrateur.'],
+            ]);
+        }
+
         $oldRole = $user->getRoleNames()->first();
         $user->syncRoles([$role]);
+
+        // Les droits changent : permissions par défaut du nouveau rôle,
+        // et fermeture des sessions ouvertes avec l'ancien rôle
+        if ($oldRole !== $role) {
+            $defaults = match ($role) {
+                'comptable' => User::comptablePermissions(),
+                'viewer'    => User::viewerPermissions(),
+                'employee'  => User::defaultEmployeePermissions(),
+                default     => null,
+            };
+            $user->update(['module_permissions' => $defaults]);
+            $user->tokens()->delete();
+        }
 
         ActivityLog::record(
             tenantId:   $tenant->id,
@@ -132,6 +161,12 @@ class TeamService
         if ($user->id === $removedBy->id) {
             throw ValidationException::withMessages([
                 'user' => ['Vous ne pouvez pas vous retirer vous-même.'],
+            ]);
+        }
+
+        if ((int) $tenant->owner_id === (int) $user->id) {
+            throw ValidationException::withMessages([
+                'user' => ['Le propriétaire de l\'espace ne peut pas être retiré.'],
             ]);
         }
 

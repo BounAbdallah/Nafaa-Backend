@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Account extends Model
 {
+    use \App\Models\Concerns\BelongsToTenant;
     protected $fillable = [
         'tenant_id', 'number', 'label', 'class', 'nature', 'is_system', 'is_active',
     ];

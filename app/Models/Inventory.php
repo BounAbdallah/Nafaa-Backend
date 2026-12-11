@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Inventory extends Model
 {
+    use \App\Models\Concerns\BelongsToTenant;
     protected $fillable = [
         'tenant_id', 'user_id', 'validated_by', 'reference', 'status',
         'scope', 'category_id', 'note', 'validated_at',

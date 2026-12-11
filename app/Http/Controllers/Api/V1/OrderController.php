@@ -104,7 +104,8 @@ class OrderController extends Controller
     {
         abort_unless(Auth::user()->canDo('orders', 'create'), 403, 'Permission refusée : créer une commande.');
         $request->validate([
-            'customer_id'    => 'nullable|exists:customers,id',
+            'customer_id'    => ['nullable', \Illuminate\Validation\Rule::exists('customers', 'id')
+                                    ->where('tenant_id', Auth::user()->tenant_id)->whereNull('deleted_at')],
             'items'          => 'required|array|min:1',
             'items.*.product_id' => 'required|exists:products,id',
             'items.*.quantity'   => 'required|numeric|min:0.001',
@@ -202,6 +203,13 @@ class OrderController extends Controller
             }
 
             $discount = $request->discount_amount ?? 0;
+
+            // SEC-006 : une remise ne peut pas dépasser le montant des articles
+            if ($discount > $subtotal) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'discount_amount' => ['La remise ne peut pas dépasser le montant de la vente.'],
+                ]);
+            }
             $tax      = $request->tax_amount ?? 0; // montant taxe libre (hors TVA structurée)
 
             $payments  = $request->payments ?? [];

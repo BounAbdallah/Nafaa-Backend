@@ -1,3 +1,5 @@
+# Environnement de DÉVELOPPEMENT uniquement (SEC-023) : ne pas utiliser tel quel en production.
+# Les ports ne sont ouverts que sur la machine locale (127.0.0.1).
 version: '3.9'
 
 services:
@@ -12,7 +14,9 @@ services:
       - .:/var/www/html
       - ./storage:/var/www/html/storage
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
+    command: php artisan serve --host=0.0.0.0 --port=8000
+    user: root
     depends_on:
       - mysql
       - redis
@@ -29,10 +33,10 @@ services:
     environment:
       MYSQL_DATABASE: nafaa_erp
       MYSQL_USER: nafaa
-      MYSQL_PASSWORD: secret
-      MYSQL_ROOT_PASSWORD: rootsecret
+      MYSQL_PASSWORD: ${DB_PASSWORD:-secret}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-rootsecret}
     ports:
-      - "3307:3306"
+      - "127.0.0.1:3307:3306"
     volumes:
       - nafaa_mysql_data:/var/lib/mysql
     networks:
@@ -43,7 +47,7 @@ services:
     container_name: nafaa_redis
     restart: unless-stopped
     ports:
-      - "6380:6379"
+      - "127.0.0.1:6380:6379"
     volumes:
       - nafaa_redis_data:/data
     networks:

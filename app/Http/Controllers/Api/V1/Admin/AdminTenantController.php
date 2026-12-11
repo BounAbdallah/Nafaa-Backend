@@ -43,7 +43,7 @@ class AdminTenantController extends Controller
         $activeCount  = (clone $baseQuery)->where('is_active', true)->count();
         $inactiveCount = (clone $baseQuery)->where('is_active', false)->count();
 
-        $tenants = $query->paginate($request->get('per_page', 20));
+        $tenants = $query->paginate(min(100, (int) $request->get('per_page', 20)));
 
         return response()->json([
             'success' => true,
@@ -224,7 +224,7 @@ class AdminTenantController extends Controller
             $query->where('name', 'like', "%$search%");
         }
 
-        $tenants = $query->paginate($request->get('per_page', 20));
+        $tenants = $query->paginate(min(100, (int) $request->get('per_page', 20)));
 
         return response()->json([
             'success' => true,

@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
 
 class StockMovement extends Model
 {
+    use \App\Models\Concerns\BelongsToTenant;
     public const TYPE_PRODUCTION_OUT = 'production_out';
     public const TYPE_PRODUCTION_IN  = 'production_in';
     public const TYPE_SALE           = 'sale';

@@ -35,7 +35,7 @@ class CustomerAccountController extends Controller
         $this->assertFeatureEnabled();
         $this->authorizeTenant($customer);
 
-        $entries = $customer->accountEntries()->with('user:id,name')->paginate($request->get('per_page', 20));
+        $entries = $customer->accountEntries()->with('user:id,name')->paginate(min(100, (int) $request->get('per_page', 20)));
 
         return response()->json([
             'success' => true,
@@ -132,7 +132,7 @@ class CustomerAccountController extends Controller
             $query->where(fn ($q) => $q->where('name', 'like', "%$search%")->orWhere('phone', 'like', "%$search%"));
         }
 
-        $customers = $query->paginate($request->get('per_page', 20));
+        $customers = $query->paginate(min(100, (int) $request->get('per_page', 20)));
 
         $totalDebt = (float) Customer::where('tenant_id', $tenantId)->where('account_balance', '<', 0)->sum('account_balance');
 

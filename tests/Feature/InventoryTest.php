@@ -128,7 +128,7 @@ describe('Inventaire', function () {
         $inv = $this->actingAs($s['owner'], 'sanctum')->postJson('/api/v1/inventories', ['scope' => 'all'])->json('data');
 
         $other = prodOwner(prodTenant());
-        $this->actingAs($other, 'sanctum')->getJson("/api/v1/inventories/{$inv['id']}")->assertForbidden();
+        $this->actingAs($other, 'sanctum')->getJson("/api/v1/inventories/{$inv['id']}")->assertNotFound(); // isolation par espace : la ressource n'existe pas pour lui (SEC-022)
     });
 });
 

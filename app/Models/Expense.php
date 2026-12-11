@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Expense extends Model
 {
+    use \App\Models\Concerns\BelongsToTenant;
     use SoftDeletes, HasFactory;
 
     protected $fillable = [

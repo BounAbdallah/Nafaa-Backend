@@ -26,6 +26,7 @@ class CategoryController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        abort_unless($request->user()->canDo('products', 'create'), 403, 'Permission refusée.');
         $tenantId = $request->user()->tenant_id;
 
         $data = $request->validate([
@@ -59,6 +60,7 @@ class CategoryController extends Controller
 
     public function update(Request $request, Category $category): JsonResponse
     {
+        abort_unless($request->user()->canDo('products', 'edit'), 403, 'Permission refusée.');
         $this->authorizeTenant($request, $category);
         $tenantId = $request->user()->tenant_id;
 
@@ -84,6 +86,7 @@ class CategoryController extends Controller
 
     public function destroy(Request $request, Category $category): JsonResponse
     {
+        abort_unless($request->user()->canDo('products', 'delete'), 403, 'Permission refusée.');
         $this->authorizeTenant($request, $category);
         
         if ($category->products()->exists()) {

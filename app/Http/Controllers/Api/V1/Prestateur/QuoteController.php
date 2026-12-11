@@ -24,9 +24,10 @@ class QuoteController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        abort_unless($request->user()->canDo('orders', 'create'), 403, 'Permission refusée.');
         $data = $request->validate([
             'title'       => 'required|string|max:255',
-            'customer_id' => 'nullable|integer',
+            'customer_id' => ['nullable', 'integer', $this->tenantCustomer($request)],
             'content'     => 'nullable|string',
             'issued_at'   => 'required|date',
             'expires_at'  => 'nullable|date',
@@ -63,10 +64,11 @@ class QuoteController extends Controller
 
     public function update(Request $request, Quote $quote): JsonResponse
     {
+        abort_unless($request->user()->canDo('orders', 'edit'), 403, 'Permission refusée.');
         $this->authorize($request, $quote);
         $data = $request->validate([
             'title'      => 'sometimes|string|max:255',
-            'customer_id'=> 'nullable|integer',
+            'customer_id'=> ['nullable', 'integer', $this->tenantCustomer($request)],
             'content'    => 'nullable|string',
             'issued_at'  => 'sometimes|date',
             'expires_at' => 'nullable|date',
@@ -93,6 +95,7 @@ class QuoteController extends Controller
 
     public function destroy(Request $request, Quote $quote): JsonResponse
     {
+        abort_unless($request->user()->canDo('orders', 'delete'), 403, 'Permission refusée.');
         $this->authorize($request, $quote);
         $quote->delete();
         return response()->json(null, 204);
@@ -113,6 +116,7 @@ class QuoteController extends Controller
     /** Convertit un devis en facture */
     public function convertToInvoice(Request $request, Quote $quote): JsonResponse
     {
+        abort_unless($request->user()->canDo('orders', 'create'), 403, 'Permission refusée.');
         $this->authorize($request, $quote);
         $invoice = \App\Models\Invoice::create([
             'tenant_id'   => $quote->tenant_id,
@@ -169,5 +173,13 @@ class QuoteController extends Controller
     private function authorize(Request $request, Quote $quote): void
     {
         abort_if($quote->tenant_id !== $request->user()->tenant_id, 403);
+    }
+
+    /** Client appartenant à l'espace courant (SEC-004). */
+    private function tenantCustomer(Request $request)
+    {
+        return \Illuminate\Validation\Rule::exists('customers', 'id')
+            ->where('tenant_id', $request->user()->tenant_id)
+            ->whereNull('deleted_at');
     }
 }

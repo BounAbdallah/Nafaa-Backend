@@ -33,7 +33,7 @@ class CashMovementController extends Controller
                                       ->orWhere('notes', 'like', "%$search%"));
         }
 
-        $movements = $query->orderByDesc('movement_date')->paginate($request->get('per_page', 20));
+        $movements = $query->orderByDesc('movement_date')->paginate(min(100, (int) $request->get('per_page', 20)));
 
         $totals = CashMovement::where('tenant_id', $tenantId)
             ->when($request->filled('from'), fn($q) => $q->whereDate('movement_date', '>=', $request->from))

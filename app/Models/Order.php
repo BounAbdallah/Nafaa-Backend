@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Order extends Model
 {
+    use \App\Models\Concerns\BelongsToTenant;
     use HasFactory, SoftDeletes;
 
     protected $fillable = [

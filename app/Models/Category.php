@@ -10,6 +10,7 @@ use Illuminate\Support\Str;
 
 class Category extends Model
 {
+    use \App\Models\Concerns\BelongsToTenant;
     use HasFactory;
 
     protected $fillable = [

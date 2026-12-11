@@ -20,9 +20,10 @@ class ContractController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        abort_unless($request->user()->canDo('orders', 'create'), 403, 'Permission refusée.');
         $data = $request->validate([
             'title'       => 'required|string|max:255',
-            'customer_id' => 'nullable|integer',
+            'customer_id' => ['nullable', 'integer', $this->tenantCustomer($request)],
             'quote_id'    => 'nullable|integer',
             'content'     => 'required|string',
             'signed_at'   => 'nullable|date',
@@ -47,10 +48,11 @@ class ContractController extends Controller
 
     public function update(Request $request, Contract $contract): JsonResponse
     {
+        abort_unless($request->user()->canDo('orders', 'edit'), 403, 'Permission refusée.');
         $this->authorize($request, $contract);
         $data = $request->validate([
             'title'       => 'sometimes|string|max:255',
-            'customer_id' => 'nullable|integer',
+            'customer_id' => ['nullable', 'integer', $this->tenantCustomer($request)],
             'content'     => 'sometimes|string',
             'signed_at'   => 'nullable|date',
             'starts_at'   => 'nullable|date',
@@ -66,6 +68,7 @@ class ContractController extends Controller
 
     public function destroy(Request $request, Contract $contract): JsonResponse
     {
+        abort_unless($request->user()->canDo('orders', 'delete'), 403, 'Permission refusée.');
         $this->authorize($request, $contract);
         $contract->delete();
         return response()->json(null, 204);
@@ -81,5 +84,13 @@ class ContractController extends Controller
     private function authorize(Request $request, Contract $contract): void
     {
         abort_if($contract->tenant_id !== $request->user()->tenant_id, 403);
+    }
+
+    /** Client appartenant à l'espace courant (SEC-004). */
+    private function tenantCustomer(Request $request)
+    {
+        return \Illuminate\Validation\Rule::exists('customers', 'id')
+            ->where('tenant_id', $request->user()->tenant_id)
+            ->whereNull('deleted_at');
     }
 }

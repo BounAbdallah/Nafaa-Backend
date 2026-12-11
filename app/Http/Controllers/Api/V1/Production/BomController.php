@@ -8,6 +8,7 @@ use App\Models\Product;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class BomController extends Controller
 {
@@ -28,15 +29,16 @@ class BomController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        abort_unless($request->user()->canDo('products', 'create'), 403, 'Permission refusée.');
         $tenantId = $request->user()->tenant_id;
         
         $validated = $request->validate([
-            'product_id' => 'required|exists:products,id',
+            'product_id' => ['required', $this->tenantProduct($tenantId)],
             'name' => 'nullable|string|max:255',
             'quantity' => 'required|numeric|min:0.001',
             'waste_percentage' => 'nullable|numeric|min:0|max:100',
             'items' => 'required|array|min:1',
-            'items.*.ingredient_id' => 'required|exists:products,id',
+            'items.*.ingredient_id' => ['required', $this->tenantProduct($request->user()->tenant_id)],
             'items.*.quantity' => 'required|numeric|min:0.001',
         ]);
 
@@ -75,6 +77,7 @@ class BomController extends Controller
 
     public function update(Request $request, Bom $bom): JsonResponse
     {
+        abort_unless($request->user()->canDo('products', 'edit'), 403, 'Permission refusée.');
         $this->authorizeTenant($request, $bom);
         
         $validated = $request->validate([
@@ -83,7 +86,7 @@ class BomController extends Controller
             'waste_percentage' => 'nullable|numeric|min:0|max:100',
             'is_active' => 'boolean',
             'items' => 'required|array|min:1',
-            'items.*.ingredient_id' => 'required|exists:products,id',
+            'items.*.ingredient_id' => ['required', $this->tenantProduct($request->user()->tenant_id)],
             'items.*.quantity' => 'required|numeric|min:0.001',
         ]);
 
@@ -110,6 +113,7 @@ class BomController extends Controller
 
     public function destroy(Request $request, Bom $bom): JsonResponse
     {
+        abort_unless($request->user()->canDo('products', 'delete'), 403, 'Permission refusée.');
         $this->authorizeTenant($request, $bom);
         $bom->delete();
 
@@ -146,5 +150,11 @@ class BomController extends Controller
     private function authorizeTenant(Request $request, Bom $bom): void
     {
         abort_if($bom->tenant_id !== $request->user()->tenant_id, 403);
+    }
+
+    /** Produit appartenant à l'espace courant (SEC-003). */
+    private function tenantProduct(int $tenantId)
+    {
+        return Rule::exists('products', 'id')->where('tenant_id', $tenantId);
     }
 }

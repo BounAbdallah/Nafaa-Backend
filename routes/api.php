@@ -183,12 +183,19 @@ Route::prefix('v1')->group(function () {
             Route::delete('/contact-messages/{contactMessage}',    [\App\Http\Controllers\Api\V1\Admin\AdminContactController::class, 'destroy']);
 
             // Journal d'activité plateforme
-            Route::get('/activity-logs', function() {
+            Route::get('/activity-logs', function (\Illuminate\Http\Request $request) {
+                $admin = $request->user();
+                $query = \App\Models\ActivityLog::with(['user:id,name,email,tenant_id', 'tenant:id,name'])
+                    ->orderBy('created_at', 'desc');
+
+                // SEC-010 : un admin pays ne voit que les journaux des espaces de son pays
+                if ($admin->hasRole('country_admin') && ! $admin->hasRole('super_admin')) {
+                    $query->whereHas('tenant', fn ($q) => $q->where('settings->country', $admin->country_code));
+                }
+
                 return response()->json([
                     'success' => true,
-                    'logs' => \App\Models\ActivityLog::with(['user', 'tenant'])
-                        ->orderBy('created_at', 'desc')
-                        ->paginate(50)
+                    'logs'    => $query->paginate(50),
                 ]);
             });
         });
@@ -223,7 +230,7 @@ Route::prefix('v1')->group(function () {
             });
 
             // Catégories de dépenses personnalisées
-            Route::prefix('expense-categories')->group(function () {
+            Route::prefix('expense-categories')->middleware('module:expenses')->group(function () {
                 $ec = \App\Http\Controllers\Api\V1\ExpenseCategoryController::class;
                 Route::get('/',                         [$ec, 'index']);
                 Route::post('/',                        [$ec, 'store']);
@@ -253,7 +260,8 @@ Route::prefix('v1')->group(function () {
             });
 
             // ─── AI Assistant (Qiwam assistant) ──────────────────────────
-            Route::prefix('ai')->group(function () {
+            // Limite d'appels : chaque requête consomme le quota du fournisseur IA
+            Route::prefix('ai')->middleware('throttle:30,1')->group(function () {
                 Route::get( '/tools',      [AiController::class, 'tools']);
                 Route::post('/text',       [AiController::class, 'text']);
                 Route::post('/voice',      [AiController::class, 'voice']);
@@ -272,11 +280,11 @@ Route::prefix('v1')->group(function () {
             });
 
             // Rapports PDF (Exportation)
-            Route::get('/reports/expenses/pdf',   [ReportController::class, 'exportExpensesPdf']);
-            Route::get('/reports/production/pdf', [ReportController::class, 'exportProductionPdf']);
+            Route::get('/reports/expenses/pdf',   [ReportController::class, 'exportExpensesPdf'])->middleware('module:expenses');
+            Route::get('/reports/production/pdf', [ReportController::class, 'exportProductionPdf'])->middleware('module:products');
 
             // Produits & Services
-            Route::prefix('products')->group(function () {
+            Route::prefix('products')->middleware('module:products')->group(function () {
                 Route::get('/meta',      [ProductController::class, 'meta']);
                 Route::get('/lookup-barcode', [\App\Http\Controllers\Api\V1\Products\ProductLookupController::class, 'byBarcode']);
                 Route::get('/trashed',   [ProductController::class, 'trashed']);
@@ -292,7 +300,7 @@ Route::prefix('v1')->group(function () {
             });
 
             // Inventaires physiques
-            Route::prefix('inventories')->group(function () {
+            Route::prefix('inventories')->middleware('module:products')->group(function () {
                 $ic = \App\Http\Controllers\Api\V1\Inventory\InventoryController::class;
                 Route::get('/',                    [$ic, 'index']);
                 Route::get('/valuation',           [$ic, 'valuation']);
@@ -304,10 +312,11 @@ Route::prefix('v1')->group(function () {
             });
 
             // Catégories
-            Route::apiResource('/categories', \App\Http\Controllers\Api\V1\Products\CategoryController::class);
+            Route::apiResource('/categories', \App\Http\Controllers\Api\V1\Products\CategoryController::class)
+                ->middleware('module:products');
 
             // Clients (CRM)
-            Route::prefix('customers')->group(function () {
+            Route::prefix('customers')->middleware('module:customers')->group(function () {
                 $ca = \App\Http\Controllers\Api\V1\Customers\CustomerAccountController::class;
                 Route::get('/meta',        [CustomerController::class, 'meta']);
                 Route::get('/debtors',     [$ca, 'debtors']); // ardoises
@@ -322,7 +331,7 @@ Route::prefix('v1')->group(function () {
             });
 
             // Fournisseurs
-            Route::prefix('suppliers')->group(function () {
+            Route::prefix('suppliers')->middleware('module:suppliers')->group(function () {
                 Route::get('/meta',          [SupplierController::class, 'meta']);
                 Route::get('/',              [SupplierController::class, 'index']);
                 Route::post('/',             [SupplierController::class, 'store']);
@@ -332,7 +341,7 @@ Route::prefix('v1')->group(function () {
             });
 
             // Bons de commande fournisseurs
-            Route::prefix('purchase-orders')->group(function () {
+            Route::prefix('purchase-orders')->middleware('module:purchase_orders')->group(function () {
                 Route::get('/meta',                         [PurchaseOrderController::class, 'meta']);
                 Route::get('/',                             [PurchaseOrderController::class, 'index']);
                 Route::post('/',                            [PurchaseOrderController::class, 'store']);
@@ -342,7 +351,7 @@ Route::prefix('v1')->group(function () {
             });
 
             // Dépenses opérationnelles
-            Route::prefix('expenses')->group(function () {
+            Route::prefix('expenses')->middleware('module:expenses')->group(function () {
                 Route::get('/meta',        [ExpenseController::class, 'meta']);
                 Route::get('/',            [ExpenseController::class, 'index']);
                 Route::post('/',           [ExpenseController::class, 'store']);
@@ -352,7 +361,7 @@ Route::prefix('v1')->group(function () {
             });
 
             // Commandes Clients (POS & Standard)
-            Route::prefix('orders')->group(function () {
+            Route::prefix('orders')->middleware('module:orders')->group(function () {
                 Route::get('/meta',               [OrderController::class, 'meta']);
                 Route::get('/',                   [OrderController::class, 'index']);
                 Route::get('/days',               [OrderController::class, 'days']);
@@ -360,7 +369,7 @@ Route::prefix('v1')->group(function () {
                 Route::get('/{order}',            [OrderController::class, 'show']);
                 Route::delete('/{order}',         [OrderController::class, 'destroy']);
                 Route::get('/{order}/invoice',    [OrderController::class, 'downloadInvoice']);
-                Route::post('/{order}/print',     [PrintController::class, 'receipt']);
+                Route::post('/{order}/print',     [PrintController::class, 'receipt'])->middleware('module:orders,view');
             });
 
             // Impression thermique
@@ -369,7 +378,7 @@ Route::prefix('v1')->group(function () {
             });
 
             // Rapports
-            Route::prefix('reports')->group(function () {
+            Route::prefix('reports')->middleware('module:reports')->group(function () {
                 Route::get('/sales',      [ReportController::class, 'dailySummary']);
                 Route::get('/finance',    [ReportController::class, 'financialSummary']);
                 Route::get('/inventory',  [ReportController::class, 'inventoryValuation']);
@@ -378,24 +387,24 @@ Route::prefix('v1')->group(function () {
             });
 
             // ─── Production & BOM ─────────────────────────────────────────────
-            Route::prefix('production')->group(function () {
+            Route::prefix('production')->middleware('module:products')->group(function () {
                 // Recettes (BOM)
                 Route::get('/boms/meta',        [BomController::class, 'getMeta']);
                 Route::apiResource('/boms',      BomController::class);
 
                 // Fabrications (Productions)
                 Route::get('/',                 [ProductionController::class, 'index']);
-                Route::post('/',                [ProductionController::class, 'store']);
+                Route::post('/',                [ProductionController::class, 'store'])->middleware('module:products,create');
                 Route::get('/{production}',      [ProductionController::class, 'show']);
-                Route::post('/check-availability', [ProductionController::class, 'checkAvailability']);
-                Route::post('/{production}/start', [ProductionController::class, 'start']);
-                Route::post('/{production}/complete', [ProductionController::class, 'complete']);
-                Route::post('/{production}/cancel', [ProductionController::class, 'cancel']);
+                Route::post('/check-availability', [ProductionController::class, 'checkAvailability'])->middleware('module:products,view');
+                Route::post('/{production}/start', [ProductionController::class, 'start'])->middleware('module:products,edit');
+                Route::post('/{production}/complete', [ProductionController::class, 'complete'])->middleware('module:products,edit');
+                Route::post('/{production}/cancel', [ProductionController::class, 'cancel'])->middleware('module:products,edit');
                 Route::get('/{production}/report', [ProductionController::class, 'downloadReport']);
             });
 
             // ─── Module Prestateur ────────────────────────────────────────────
-            Route::prefix('prestateur')->group(function () {
+            Route::prefix('prestateur')->middleware('module:orders')->group(function () {
 
                 // Rendez-vous
                 Route::apiResource('appointments', AppointmentController::class);

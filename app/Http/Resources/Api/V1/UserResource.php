@@ -27,9 +27,7 @@ class UserResource extends JsonResource
             'report_frequency'  => $this->report_frequency,
             'tenant'            => $this->whenLoaded('tenant', fn () => new TenantResource($this->tenant)),
             'roles'              => $this->whenLoaded('roles', fn () => $this->getRoleNames()),
-            'module_permissions' => $this->isTenantAdmin()
-                ? \App\Models\User::fullPermissions()
-                : ($this->module_permissions ?? \App\Models\User::defaultEmployeePermissions()),
+            'module_permissions' => $this->getEffectivePermissions(),
             'created_at'         => $this->created_at->toIso8601String(),
         ];
     }
