@@ -63,7 +63,7 @@ class AdminMonitoringController extends Controller
             $query->whereDate('created_at', '<=', $to);
         }
 
-        $logins = $query->paginate($request->get('per_page', 20));
+        $logins = $query->paginate(min(100, (int) $request->get('per_page', 20)));
 
         return response()->json([
             'success' => true,
@@ -221,7 +221,7 @@ class AdminMonitoringController extends Controller
             $query->where('tenants.settings->country', $country);
         }
 
-        $tokens = $query->paginate($request->get('per_page', 20));
+        $tokens = $query->paginate(min(100, (int) $request->get('per_page', 20)));
 
         $sessions = collect($tokens->items())->map(function ($t) use ($onlineThreshold) {
             $last = $t->last_used_at ? \Carbon\Carbon::parse($t->last_used_at) : \Carbon\Carbon::parse($t->created_at);

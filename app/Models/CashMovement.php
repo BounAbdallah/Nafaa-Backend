@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class CashMovement extends Model
 {
+    use \App\Models\Concerns\BelongsToTenant;
     use SoftDeletes;
 
     protected $fillable = [

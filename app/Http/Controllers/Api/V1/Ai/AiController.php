@@ -123,6 +123,18 @@ class AiController extends Controller
 
         $defaultType = (string) ($request->input('default_type') ?? 'material');
 
+        // SEC-005 : l'import en masse exige la permission de création du module visé
+        $toolName = match ($defaultType) {
+            'bom'     => 'bulk_create_boms',
+            'expense' => 'bulk_create_expenses',
+            default   => 'bulk_create_products',
+        };
+        abort_unless(
+            \App\Services\Ai\Tools\PermissionGuardedTool::allowed($request->user(), ToolRegistry::PERMISSIONS[$toolName]),
+            403,
+            "Vous n'avez pas la permission d'importer ces données."
+        );
+
         try {
             $file      = $request->file('file');
             $parser    = new SpreadsheetParser();

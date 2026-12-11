@@ -69,19 +69,49 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         if ($this->isTenantAdmin()) return true;
 
-        $perms = $this->module_permissions ?? [];
+        $perms = $this->getEffectivePermissions();
         return (bool) ($perms[$module][$action] ?? false);
     }
 
     /**
-     * Returns the full permissions array, with admin defaults filled in.
+     * Permissions réellement appliquées : celles enregistrées pour le membre,
+     * sinon les permissions par défaut de son rôle (SEC-013). Le frontend
+     * (UserResource) et l'API utilisent la même source.
      */
     public function getEffectivePermissions(): array
     {
         if ($this->isTenantAdmin()) {
             return self::fullPermissions();
         }
-        return $this->module_permissions ?? [];
+
+        if (! empty($this->module_permissions)) {
+            return $this->module_permissions;
+        }
+
+        return match (true) {
+            $this->hasRole('viewer')    => self::viewerPermissions(),
+            $this->hasRole('comptable') => self::comptablePermissions(),
+            $this->hasRole('employee')  => self::defaultEmployeePermissions(),
+            default                     => [],
+        };
+    }
+
+    /**
+     * Lecteur : consultation de tous les modules commerciaux, aucune modification.
+     */
+    public static function viewerPermissions(): array
+    {
+        $none = ['view' => true, 'create' => false, 'edit' => false, 'delete' => false];
+        return [
+            'pos'             => $none,
+            'products'        => $none,
+            'orders'          => $none,
+            'customers'       => $none,
+            'suppliers'       => $none,
+            'purchase_orders' => $none,
+            'expenses'        => $none,
+            'reports'         => ['view' => true],
+        ];
     }
 
     public static function fullPermissions(): array

@@ -208,7 +208,7 @@
 
     @if(!empty($quote->content))
     <div class="tiptap-content">
-        {!! $quote->content !!}
+        {!! \App\Support\HtmlSanitizer::clean($quote->content) !!}
     </div>
     @endif
 

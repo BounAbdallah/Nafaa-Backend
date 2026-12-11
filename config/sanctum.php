@@ -9,7 +9,8 @@ return [
 
     'guard' => [],
 
-    'expiration' => null,
+    // SEC-014 : un jeton volé ne reste pas valable indéfiniment (minutes ; 10080 = 7 jours).
+    'expiration' => env('SANCTUM_EXPIRATION', 10080),
 
     'token_prefix' => env('SANCTUM_TOKEN_PREFIX', ''),
 

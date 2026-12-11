@@ -30,6 +30,8 @@ class TeamController extends Controller
 
     public function invite(Request $request): JsonResponse
     {
+        $this->ensureTenantAdmin($request);
+
         $request->validate([
             'name'  => 'required|string|max:255',
             'email' => 'required|email|max:255',
@@ -70,6 +72,8 @@ class TeamController extends Controller
 
     public function updateRole(Request $request, User $user): JsonResponse
     {
+        $this->ensureTenantAdmin($request);
+
         $request->validate([
             'role' => ['required', Rule::in(['admin', 'employee', 'viewer', 'comptable'])],
         ]);
@@ -188,6 +192,8 @@ class TeamController extends Controller
 
     public function remove(Request $request, User $user): JsonResponse
     {
+        $this->ensureTenantAdmin($request);
+
         $tenant = $request->user()->tenant;
         $this->teamService->removeMember($tenant, $user, $request->user());
 
@@ -217,5 +223,11 @@ class TeamController extends Controller
                 ]),
             ],
         ]);
+    }
+
+    /** Seul un administrateur de l'espace peut gérer l'équipe (SEC-001). */
+    private function ensureTenantAdmin(Request $request): void
+    {
+        abort_unless($request->user()->isTenantAdmin(), 403, 'Seul un administrateur peut gérer l\'équipe.');
     }
 }

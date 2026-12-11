@@ -8,6 +8,7 @@ use Illuminate\Support\Str;
 
 class ExpenseCategory extends Model
 {
+    use \App\Models\Concerns\BelongsToTenant;
     protected $fillable = ['tenant_id', 'slug', 'label'];
 
     public function tenant(): BelongsTo { return $this->belongsTo(Tenant::class); }

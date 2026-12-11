@@ -20,6 +20,7 @@ class DocumentTemplateController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        abort_unless($request->user()->canDo('orders', 'edit'), 403, 'Permission refusée.');
         $data = $request->validate([
             'name'        => 'required|string|max:255',
             'type'        => 'required|in:quote,contract,invoice',
@@ -40,6 +41,7 @@ class DocumentTemplateController extends Controller
 
     public function update(Request $request, DocumentTemplate $documentTemplate): JsonResponse
     {
+        abort_unless($request->user()->canDo('orders', 'edit'), 403, 'Permission refusée.');
         abort_if($documentTemplate->tenant_id !== $request->user()->tenant_id, 403);
         $data = $request->validate([
             'name'        => 'sometimes|string|max:255',
@@ -59,6 +61,7 @@ class DocumentTemplateController extends Controller
 
     public function destroy(Request $request, DocumentTemplate $documentTemplate): JsonResponse
     {
+        abort_unless($request->user()->canDo('orders', 'edit'), 403, 'Permission refusée.');
         abort_if($documentTemplate->tenant_id !== $request->user()->tenant_id, 403);
         $documentTemplate->delete();
         return response()->json(null, 204);
@@ -69,6 +72,7 @@ class DocumentTemplateController extends Controller
      */
     public function importPdf(Request $request): JsonResponse
     {
+        abort_unless($request->user()->canDo('orders', 'edit'), 403, 'Permission refusée.');
         $request->validate([
             'file' => 'required|file|mimetypes:application/pdf|max:10240',
             'type' => 'required|in:quote,contract,invoice',

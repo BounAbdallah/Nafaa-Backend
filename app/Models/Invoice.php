@@ -5,6 +5,7 @@ use Illuminate\Database\Eloquent\Relations\{BelongsTo, HasMany};
 
 class Invoice extends Model
 {
+    use \App\Models\Concerns\BelongsToTenant;
     protected $fillable = [
         'tenant_id','customer_id','quote_id','reference','title','content',
         'issued_at','due_at','status','subtotal','tax_rate','tax_amount',
@@ -26,5 +27,11 @@ class Invoice extends Model
             'tax_amount' => $tax,
             'total'      => $subtotal + $tax - $this->discount,
         ]);
+    }
+
+    /** Le HTML de l'éditeur est nettoyé avant stockage (SEC-019). */
+    public function setContentAttribute($value): void
+    {
+        $this->attributes['content'] = $value === null ? null : \App\Support\HtmlSanitizer::clean($value);
     }
 }

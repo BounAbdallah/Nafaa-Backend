@@ -40,7 +40,7 @@ WORKDIR /var/www/html
 
 # Copy composer files and install dependencies
 COPY composer.json composer.lock* ./
-RUN composer install --no-scripts --no-autoloader --no-interaction --prefer-dist
+RUN composer install --no-dev --no-scripts --no-autoloader --no-interaction --prefer-dist
 
 # Copy application code
 COPY . .
@@ -48,10 +48,15 @@ COPY . .
 # Generate optimized autoload
 RUN composer dump-autoload --optimize
 
-# Set permissions
+# Set permissions : seul le stockage est inscriptible par l'application
 RUN chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache \
     && chmod -R 775 /var/www/html/storage /var/www/html/bootstrap/cache
 
-EXPOSE 8000
+# SEC-023 : le processus ne tourne pas en root
+USER www-data
 
-CMD ["php", "artisan", "serve", "--host=0.0.0.0", "--port=8000"]
+# PHP-FPM écoute sur 9000 : le placer derrière Nginx (ou Caddy) qui termine le HTTPS.
+# `php artisan serve` est un serveur de développement, à ne pas exposer en production.
+EXPOSE 9000
+
+CMD ["php-fpm"]

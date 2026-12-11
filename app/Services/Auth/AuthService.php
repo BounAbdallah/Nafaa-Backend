@@ -93,12 +93,8 @@ class AuthService
     {
         $status = Password::sendResetLink(['email' => $email]);
 
-        if ($status !== Password::RESET_LINK_SENT) {
-            throw ValidationException::withMessages([
-                'email' => [__($status)],
-            ]);
-        }
-
+        // SEC-008 : même réponse que l'e-mail existe ou non (pas d'énumération des comptes).
+        // Le throttling par adresse reste géré par le broker et la route (throttle:5,1).
         return $status;
     }
 

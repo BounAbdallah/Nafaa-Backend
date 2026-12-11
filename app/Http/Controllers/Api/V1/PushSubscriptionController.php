@@ -21,7 +21,13 @@ class PushSubscriptionController extends Controller
     public function store(Request $request): JsonResponse
     {
         $request->validate([
-            'endpoint'         => 'required|string|url',
+            // SEC-020 : seuls les services push des navigateurs sont acceptés,
+            // sinon le serveur enverrait des requêtes vers n'importe quelle adresse.
+            'endpoint'         => ['required', 'string', 'url', 'max:1000', function ($attr, $value, $fail) {
+                if (! self::isAllowedPushEndpoint($value)) {
+                    $fail('Service de notification non reconnu.');
+                }
+            }],
             'keys.p256dh'      => 'required|string',
             'keys.auth'        => 'required|string',
             'content_encoding' => 'nullable|string',
@@ -64,5 +70,27 @@ class PushSubscriptionController extends Controller
             : PushSubscription::where('user_id', $request->user()->id)->exists();
 
         return response()->json(['active' => $active]);
+    }
+
+    /** Services push des navigateurs (Chrome/Edge/Android, Firefox, Safari, Windows). */
+    private const PUSH_HOSTS = [
+        'fcm.googleapis.com',
+        'android.googleapis.com',
+        'updates.push.services.mozilla.com',
+        'web.push.apple.com',
+    ];
+
+    public static function isAllowedPushEndpoint(string $url): bool
+    {
+        $parts = parse_url($url);
+        if (($parts['scheme'] ?? '') !== 'https' || empty($parts['host']) || isset($parts['port'])) {
+            return false;
+        }
+
+        $host = strtolower($parts['host']);
+
+        return in_array($host, self::PUSH_HOSTS, true)
+            || str_ends_with($host, '.push.apple.com')
+            || str_ends_with($host, '.notify.windows.com');
     }
 }

@@ -23,12 +23,18 @@ class SettingsController extends Controller
             'password'         => 'nullable|string|min:8|confirmed',
         ]);
 
-        if (!empty($data['password'])) {
+        // SEC-015 : changer l'e-mail ou le mot de passe exige le mot de passe actuel,
+        // sinon un jeton volé suffirait à s'approprier le compte (e-mail puis réinitialisation).
+        $emailChanged = strcasecmp($data['email'], $user->email) !== 0;
+        if ($emailChanged || !empty($data['password'])) {
             if (empty($data['current_password']) || !Hash::check($data['current_password'], $user->password)) {
                 throw ValidationException::withMessages([
                     'current_password' => ['Le mot de passe actuel est incorrect.'],
                 ]);
             }
+        }
+
+        if (!empty($data['password'])) {
             $user->password = Hash::make($data['password']);
         }
 
@@ -89,7 +95,11 @@ class SettingsController extends Controller
         $settings['address']  = $data['address']  ?? null;
         $settings['phone']    = $data['phone']    ?? null;
         $settings['email']    = $data['email']    ?? null;
-        $settings['country']  = $data['country']  ?? null;
+        // SEC-016 : le pays définit le prix du pack et le périmètre de l'admin pays ;
+        // une fois renseigné, seule la plateforme peut le changer.
+        if (empty($settings['country'])) {
+            $settings['country'] = $data['country'] ?? null;
+        }
         $settings['currency'] = $data['currency'] ?? null;
         $tenant->settings = $settings;
 

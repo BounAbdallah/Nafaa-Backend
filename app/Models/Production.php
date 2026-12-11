@@ -9,6 +9,7 @@ use Illuminate\Support\Str;
 
 class Production extends Model
 {
+    use \App\Models\Concerns\BelongsToTenant;
     protected $fillable = [
         'tenant_id', 'product_id', 'bom_id', 'user_id', 'reference', 
         'batch_number', 'expiry_date', 'planned_quantity', 

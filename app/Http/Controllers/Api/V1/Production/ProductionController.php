@@ -13,6 +13,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 
 class ProductionController extends Controller
 {
@@ -22,7 +23,7 @@ class ProductionController extends Controller
         $productions = Production::where('tenant_id', $tenantId)
             ->with(['product:id,name,unit', 'bom:id,name', 'user:id,name'])
             ->latest()
-            ->paginate($request->get('per_page', 15));
+            ->paginate(min(100, (int) $request->get('per_page', 15)));
 
         return response()->json([
             'success' => true,
@@ -45,8 +46,9 @@ class ProductionController extends Controller
         $tenantId = $request->user()->tenant_id;
         
         $validated = $request->validate([
-            'product_id' => 'required|exists:products,id',
-            'bom_id' => 'required|exists:boms,id',
+            // SEC-003 : produit et recette doivent appartenir à l'espace courant
+            'product_id' => ['required', Rule::exists('products', 'id')->where('tenant_id', $tenantId)],
+            'bom_id' => ['required', Rule::exists('boms', 'id')->where('tenant_id', $tenantId)],
             'planned_quantity' => 'required|numeric|min:0.001',
             'batch_number' => 'nullable|string|max:100',
         ]);
@@ -113,6 +115,7 @@ class ProductionController extends Controller
 
             // Verrouiller les ingrédients (ordre d'id constant pour éviter les interblocages)
             $ingredients = Product::withTrashed()
+                ->where('tenant_id', $production->tenant_id) // jamais le stock d'un autre espace
                 ->whereIn('id', array_keys($needs))
                 ->orderBy('id')
                 ->lockForUpdate()
@@ -175,7 +178,8 @@ class ProductionController extends Controller
             }
 
             // 3. Entrée du produit fini + coût moyen pondéré
-            $product = Product::withTrashed()->lockForUpdate()->findOrFail($production->product_id);
+            $product = Product::withTrashed()->where('tenant_id', $production->tenant_id)
+                ->lockForUpdate()->findOrFail($production->product_id);
             $actualQty = (float) $validated['actual_quantity'];
 
             if ($actualQty > 0) {

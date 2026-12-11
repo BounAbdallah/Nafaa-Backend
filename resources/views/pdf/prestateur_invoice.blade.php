@@ -214,7 +214,7 @@
 
     @if(!empty($invoice->content))
     <div class="tiptap-content">
-        {!! $invoice->content !!}
+        {!! \App\Support\HtmlSanitizer::clean($invoice->content) !!}
     </div>
     @endif
 

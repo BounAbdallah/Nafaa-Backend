@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class CustomerAccountEntry extends Model
 {
+    use \App\Models\Concerns\BelongsToTenant;
     protected $fillable = [
         'tenant_id', 'customer_id', 'order_id', 'user_id',
         'type', 'amount', 'balance_after', 'due_date', 'payment_method', 'note',
